@@ -29,7 +29,7 @@ D3 是研究阶段的账号级基线，给 reviewer 打刷评风险分数。它�
 
 准备目录和启动命令见[项目 README](../README.md#d3-hollenbeck-账号级演示模式)。要点：
 
-- 演示目录包含 `lightgbm.txt`、`calibration.json` 和 `accounts.npz`，通过 `D3_DEMO_DIRECTORY` 指定；
+- 演示目录包含 `lightgbm.txt`、`calibration.json` 和 `accounts.npz`，通过 `D3_DEMO_DIRECTORY` 指定；仓库自带的冻结文件位于 `models/d3/`；
 - `user_id` 必须是快照中的 Hollenbeck reviewer id，可用 `build_d3_demo_snapshot.py --samples 5` 获取少量示例；
 - 不在快照内的账号返回 422，不能解释为账号正常；
 - 结果页只展示账号风险、阈值、基础分和商品校正，不展示语义/行为细分类；

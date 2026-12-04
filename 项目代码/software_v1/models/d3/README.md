@@ -1,10 +1,12 @@
-# D3 冻结模型（演示用）
+# D3 冻结演示产物
 
-本目录保存 D3 Hollenbeck 账号级风险演示使用的 LightGBM 模型：
+本目录保存 D3 Hollenbeck 账号级风险演示使用的三个冻结文件：
 
 | 文件 | 大小 | SHA-256 |
 | --- | ---: | --- |
 | `lightgbm.txt` | 858 KB | `c07610f34a31c38ffd25b343104a3a18a10a33c1f6ae76970242435283e11d26` |
+| `calibration.json` | 109 KB | `48c6a12cb6e7972031775e0fd2353a4694cd53fcbcc4e9cbe1dc95ccd0f3189a` |
+| `accounts.npz` | 8.6 MB | `a79fa756526507187d204bcfb10ee4cb2fd514bbf68ae9b2a0bd8ae4c01af788` |
 
 模型信息：
 
@@ -13,18 +15,27 @@
 - LightGBM binary 目标，冻结阈值 `0.8204679102935399`；
 - 训练来源为 Hollenbeck 验证集开发基线，seed 2026。
 
-## 使用限制
+## 完整性校验
 
-这是**演示模型**，不是正式生产模型，也不替代人工审核。后端通过 `D3_DEMO_DIRECTORY` 读取该文件；要让 D3 演示完整运行，同一目录还需要：
+上传前已执行以下检查，全部通过：
 
-```text
-lightgbm.txt
-calibration.json
-accounts.npz
+- `calibration.json` 可解析；`seed=2026`、`scoring_unit=reviewer`、阈值和商品权重符合冻结契约；2,848 个商品系数均为有限数值。
+- `accounts.npz` 的 ZIP 成员 CRC 正常；包含 `keys/features/cold/products`；7,353 个账号键唯一且为 64 位 SHA-256；特征形状 `(7353, 466)` 且全部有限；`cold` 为布尔数组；商品列表均为非空字符串列表。
+- 用这三个文件重放 D3 验证集指标，精确复现研究记录：AP `0.7033149010015289`、AUC `0.9176018783711091`、Brier `0.07461174277523809`，阈值下 241 TP / 23 FP、264 个待复核账号。
+
+## 使用
+
+将 `D3_DEMO_DIRECTORY` 指向本目录即可启动演示：
+
+```bash
+export D3_DEMO_DIRECTORY=/absolute/path/to/software_v1/models/d3
 ```
 
-仓库只提交了 `lightgbm.txt`。`calibration.json` 和 `accounts.npz` 仍由部署/研究环境提供，不随常规提交分发；数据集和特征快照不得提交。
+## 边界
 
-## 提交说明
+这是**演示模型和验证集派生快照**，不是正式生产模型，也不替代人工审核。
 
-项目默认不提交模型权重。本文件是按演示需要显式纳入仓库的 D3 冻结模型；正式部署仍应通过受控模型目录和 manifest 校验，不应依赖本目录。
+- `accounts.npz` 只含匿名账号键、特征、冷启动标记和商品列表，不含原始评论文本或原始 reviewer id；
+- 快照只覆盖 Hollenbeck 验证集 7,353 个账号，快照外账号会返回 422；
+- 项目默认不提交模型权重和数据集。这三个文件是按 D3 演示需要显式纳入仓库的冻结产物；正式部署仍应通过受控模型目录和 manifest 校验，不应依赖本目录；
+- 研究原始数据（`public_reviews.zip`、`reviewer_features_v2.npz`、`d2_graph_embeddings.npz`）不提交。

@@ -50,7 +50,7 @@ flowchart LR
 
 ### 准备演示目录
 
-演示目录不提交到仓库，需要包含三个文件：
+演示目录需要包含三个文件：
 
 ```text
 <D3_DEMO_DIRECTORY>/
@@ -59,7 +59,13 @@ flowchart LR
   accounts.npz       # Hollenbeck 验证集账号特征快照
 ```
 
-本机研究目录中的 `fake-review-detection/_download/d3-deployment`（位于本仓库上级目录，不属于本仓库）已包含这三个文件。若需从研究数据重新生成 `accounts.npz`（只包含 SHA-256 账号键、特征、`cold` 标记和商品列表，不包含原始 reviewer id）：
+仓库已在 `models/d3/` 中提供这三个冻结文件（含 SHA-256 和完整性校验记录），可以直接：
+
+```bash
+export D3_DEMO_DIRECTORY=/absolute/path/to/software_v1/models/d3
+```
+
+研究原始数据仍不提交；`accounts.npz` 只包含 SHA-256 账号键、特征、`cold` 标记和商品列表，不包含原始 reviewer id 或评论文本。若需从研究数据重新生成 `accounts.npz`：
 
 ```bash
 cd 项目代码/software_v1
