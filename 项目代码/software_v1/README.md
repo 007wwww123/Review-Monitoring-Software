@@ -65,17 +65,18 @@ flowchart LR
 export D3_DEMO_DIRECTORY=/absolute/path/to/software_v1/models/d3
 ```
 
-研究原始数据仍不提交；`accounts.npz` 只包含 SHA-256 账号键、特征、`cold` 标记和商品列表，不包含原始 reviewer id 或评论文本。若需从研究数据重新生成 `accounts.npz`：
+仓库只显式纳入 `experiments/precision90/reviewer_features_v2.npz` 这一份研究数据，用于复原演示账号名单所需的原始 reviewer id 和标签；该文件含研究数据，不得在演示界面、报告或对外材料中原样公开。其余原始数据（`public_reviews.zip`、`d2_graph_embeddings.npz`）仍不提交。`accounts.npz` 只包含 SHA-256 账号键、特征、`cold` 标记和商品列表，不包含原始 reviewer id 或评论文本。若需从研究数据重新生成 `accounts.npz`：
 
 ```bash
 cd 项目代码/software_v1
 python scripts/build_d3_demo_snapshot.py /path/to/fake-review-detection /path/to/d3-deployment --samples 5
 ```
 
-脚本读取研究目录中的 `experiments/precision90/reviewer_features_v2.npz`、`d2_graph_embeddings.npz` 和 `_download/public_reviews.zip`，需要后端的 LightGBM、SciPy 和 scikit-learn 依赖。需要可直接填入表单的测试 ID 时，使用专门脚本：
+脚本读取研究目录中的 `experiments/precision90/reviewer_features_v2.npz`、`d2_graph_embeddings.npz` 和 `_download/public_reviews.zip`，需要后端的 LightGBM、SciPy 和 scikit-learn 依赖。需要可直接填入表单的测试 ID 时，使用专门脚本；仓库根目录已按同样的相对结构提供该特征文件，可直接把仓库根当作研究目录：
 
 ```bash
-python scripts/list_d3_demo_accounts.py /path/to/fake-review-detection --fake 5 --honest 5
+cd 项目代码/software_v1
+python scripts/list_d3_demo_accounts.py ../.. --fake 5 --honest 5
 ```
 
 它会输出 fake/honest 账号、评论数、D3 分数和是否超过阈值。输出包含研究标签，不要把打印出的研究数据提交到仓库。

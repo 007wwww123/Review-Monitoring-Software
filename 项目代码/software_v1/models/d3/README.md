@@ -56,4 +56,4 @@ python scripts/list_d3_demo_accounts.py /path/to/fake-review-detection --fake 5 
 - `accounts.npz` 只含匿名账号键、特征、冷启动标记和商品列表，不含原始评论文本或原始 reviewer id；
 - 快照只覆盖 Hollenbeck 验证集 7,353 个账号，快照外账号会返回 422；
 - 项目默认不提交模型权重和数据集。这三个文件是按 D3 演示需要显式纳入仓库的冻结产物；正式部署仍应通过受控模型目录和 manifest 校验，不应依赖本目录；
-- 研究原始数据（`public_reviews.zip`、`reviewer_features_v2.npz`、`d2_graph_embeddings.npz`）不提交。
+- 演示账号名单脚本所需的 `experiments/precision90/reviewer_features_v2.npz` 已随仓库提供；它含原始 reviewer id 和研究标签，属于研究数据，不得在演示界面、报告或对外材料中原样公开。`public_reviews.zip`、`d2_graph_embeddings.npz` 仍不提交。
