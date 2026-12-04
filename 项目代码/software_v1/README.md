@@ -72,7 +72,13 @@ cd 项目代码/software_v1
 python scripts/build_d3_demo_snapshot.py /path/to/fake-review-detection /path/to/d3-deployment --samples 5
 ```
 
-脚本读取研究目录中的 `experiments/precision90/reviewer_features_v2.npz`、`d2_graph_embeddings.npz` 和 `_download/public_reviews.zip`，需要后端的 LightGBM、SciPy 和 scikit-learn 依赖。`--samples` 会打印少量 fake/honest reviewer id，供手工演示使用；不要把打印出的研究数据提交到仓库。
+脚本读取研究目录中的 `experiments/precision90/reviewer_features_v2.npz`、`d2_graph_embeddings.npz` 和 `_download/public_reviews.zip`，需要后端的 LightGBM、SciPy 和 scikit-learn 依赖。需要可直接填入表单的测试 ID 时，使用专门脚本：
+
+```bash
+python scripts/list_d3_demo_accounts.py /path/to/fake-review-detection --fake 5 --honest 5
+```
+
+它会输出 fake/honest 账号、评论数、D3 分数和是否超过阈值。输出包含研究标签，不要把打印出的研究数据提交到仓库。
 
 ### 启动演示
 

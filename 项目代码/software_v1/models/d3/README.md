@@ -31,6 +31,24 @@
 export D3_DEMO_DIRECTORY=/absolute/path/to/software_v1/models/d3
 ```
 
+## 测试账号 ID
+
+`accounts.npz` 只保存 SHA-256 指纹，无法反推出可填入 `user_id` 的原始 reviewer id。需要从研究特征文件生成测试名单时运行：
+
+```bash
+cd 项目代码/software_v1
+python scripts/list_d3_demo_accounts.py /path/to/fake-review-detection --fake 5 --honest 5
+```
+
+脚本会输出 fake/honest 账号、评论数、D3 分数和是否超过阈值，并自动覆盖以下情况：
+
+- `fake_flagged`：刷评账号且被模型标为待复核；
+- `fake_missed`：刷评账号但分数低于阈值；
+- `honest_clean`：正常账号且低于阈值；
+- `honest_false_positive`：正常账号但被模型标为待复核。
+
+输出包含研究标签，属于研究数据，**不要提交到仓库**；只在本地或私下提供给测试人员。
+
 ## 边界
 
 这是**演示模型和验证集派生快照**，不是正式生产模型，也不替代人工审核。
