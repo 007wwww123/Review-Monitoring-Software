@@ -2,7 +2,7 @@ from datetime import datetime
 from pydantic import Field
 from .common import StrictModel
 from .common import Action, Authenticity, BehaviorType, Probability, RiskSource, SemanticType
-from .explanation import Explanation
+from .explanation import AccountRiskExplanation, Explanation
 
 class ErrorResponse(StrictModel):
     code: str
@@ -29,7 +29,7 @@ class ResultResponse(StrictModel):
     semantic_type: SemanticType; behavior_type: BehaviorType; risk_source: RiskSource; action: Action; model_version: str
     user_key: str | None; product_id: str | None; text_excerpt: str
     data_source: str; is_mock: bool; is_proxy_task: bool
-    explanation: Explanation | None; created_at: datetime
+    explanation: Explanation | AccountRiskExplanation | None; created_at: datetime
 
 class ResultPage(StrictModel):
     items: list[ResultResponse]; page: int; page_size: int; total: int

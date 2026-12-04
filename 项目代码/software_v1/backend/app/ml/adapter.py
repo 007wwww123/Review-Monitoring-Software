@@ -10,6 +10,10 @@ from typing import Any
 from app.ml.loader import LoadedModel, ModelLoadError, load_model_from_environment
 
 
+class AccountOutsideSnapshot(ValueError):
+    pass
+
+
 class ModelNotReady(ModelLoadError):
     """Raised when the configured model is unavailable for inference."""
 
@@ -41,6 +45,8 @@ class PredictionResult:
         "行为二分类使用原始真假标签作为代理任务，并非独立异常行为真值。",
         "检测结果是辅助审核建议，不替代人工事实认定。",
     )
+
+    account_risk: dict[str, Any] | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)

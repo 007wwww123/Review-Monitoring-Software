@@ -5,8 +5,7 @@ import signal
 import time
 
 from app.db.session import dispose_database, initialize_database
-from app.ml.adapter import ModelAdapter
-from app.ml.loader import load_model_from_environment
+from app.ml.runtime import load_adapter
 from app.ml.registry import register_runtime_model
 from app.services.worker import BatchDetectionWorker
 
@@ -23,8 +22,8 @@ def main() -> None:
     signal.signal(signal.SIGINT, stop_worker)
     signal.signal(signal.SIGTERM, stop_worker)
     factory = initialize_database()
-    loaded = load_model_from_environment()
-    adapter = ModelAdapter(loaded)
+    adapter = load_adapter()
+    loaded = adapter.loaded_model
     with factory() as db:
         register_runtime_model(db, loaded)
     interval = max(float(os.getenv("WORKER_POLL_SECONDS", "2")), 0.2)

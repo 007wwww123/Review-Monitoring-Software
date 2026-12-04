@@ -6,7 +6,8 @@
 | --- | --- | --- |
 | PyTorch | 张量计算和ALBERT-GRU模型运行 | BSD-style |
 | Hugging Face Transformers | ALBERT模型及Tokenizer接口 | Apache-2.0 |
-| NumPy、pandas、scikit-learn | 特征处理和模型评估 | BSD-3-Clause |
+| NumPy、pandas、scikit-learn、SciPy | 特征处理和模型评估 | BSD-3-Clause |
+| LightGBM | D3 reviewer 级风险评分（演示模式） | MIT |
 | FastAPI、Pydantic、Uvicorn | Web API和数据契约 | MIT / BSD-3-Clause |
 | SQLAlchemy、Alembic、PyMySQL | ORM、迁移和MySQL驱动 | MIT |
 | Vue、Vue Router、Vite、Vitest | 前端、构建和测试 | MIT |

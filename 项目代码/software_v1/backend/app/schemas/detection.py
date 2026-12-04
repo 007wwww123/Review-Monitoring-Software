@@ -8,7 +8,7 @@ from pydantic import Field, field_validator
 from .common import (Action, Authenticity, BehaviorHistoryItem, BehaviorType,
                      Probability, RiskSource, SemanticType, StrictModel,
                      TaskStatus)
-from .explanation import Explanation
+from .explanation import AccountRiskExplanation, AccountRiskOutput, Explanation
 
 
 class SingleDetectionRequest(StrictModel):
@@ -64,6 +64,7 @@ class DetectionResultSummary(StrictModel):
     risk_source: RiskSource
     action: Action
     model_version: str
+    account_risk: AccountRiskOutput | None = None
 
 
 class SingleDetectionResponse(StrictModel):
@@ -81,7 +82,8 @@ class DetectionResultResponse(StrictModel):
     risk_source: RiskSource
     action: Action
     model_version: str
-    explanation: Explanation
+    # 评论级融合结果使用 explanation.v2；D3 账号级演示使用 explanation.d3。
+    explanation: Explanation | AccountRiskExplanation
     created_at: datetime
 
 

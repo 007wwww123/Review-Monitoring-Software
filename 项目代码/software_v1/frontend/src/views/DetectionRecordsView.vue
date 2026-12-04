@@ -49,6 +49,8 @@ const pageItems = computed<(number | '…')[]>(() => {
 });
 // 虚假概率分三档着色：≥ 70% 高、≥ 50% 中、其余低
 const probLevel = (value: number) => value >= 0.7 ? 'high' : value >= 0.5 ? 'mid' : 'low';
+// D3 演示按账号评分，语义/行为细分类不适用，不能显示成评论级结论。
+const isAccountLevel = (item: DetectionRecordItem) => item.model_version.startsWith('d3-hollenbeck-');
 
 // 列表和计数共用的筛选条件（不含真实性，真实性由标签页决定）
 function baseQuery(): Omit<DetectionRecordQuery, 'page' | 'page_size'> {
@@ -209,9 +211,9 @@ onMounted(() => {
                 <span class="prob" :class="probLevel(fakeProbabilityOf(item))"><i :style="{ width: percent(fakeProbabilityOf(item)) }"></i></span>
                 <b class="num" :class="probLevel(fakeProbabilityOf(item))">{{ percent(fakeProbabilityOf(item)) }}</b>
               </td>
-              <td><span class="tag fixed auth-tag" :class="item.authenticity === 'fake' ? 'fake' : 'ok'">{{ authenticityLabels[item.authenticity] }}</span></td>
-              <td>{{ semanticLabels[item.semantic_type] }}</td>
-              <td class="behavior-cell" :class="{ insufficient: item.behavior_type === 'insufficient_evidence' }">{{ item.behavior_type === 'insufficient_evidence' ? '证据不足' : behaviorLabels[item.behavior_type] }}</td>
+              <td><span class="tag fixed auth-tag" :class="item.authenticity === 'fake' ? 'fake' : 'ok'">{{ isAccountLevel(item) ? (item.authenticity === 'fake' ? '账号待复核' : '账号低于阈值') : authenticityLabels[item.authenticity] }}</span></td>
+              <td>{{ isAccountLevel(item) ? '账号级评分' : semanticLabels[item.semantic_type] }}</td>
+              <td class="behavior-cell" :class="{ insufficient: !isAccountLevel(item) && item.behavior_type === 'insufficient_evidence' }">{{ isAccountLevel(item) ? '不适用' : (item.behavior_type === 'insufficient_evidence' ? '证据不足' : behaviorLabels[item.behavior_type]) }}</td>
               <td><span class="tag dot action-tag" :class="actionTone[item.action]">{{ actionLabels[item.action] }}</span></td>
               <td class="muted num time-cell">{{ formatDateTime(item.created_at) }}</td>
               <td class="op-cell">

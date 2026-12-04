@@ -37,6 +37,53 @@ flowchart LR
 
 客户端只能提交原始历史事件，不能提交加工后的十维行为向量。训练、验证和线上推理共同使用`model_core/spam_cascade/data.py`中的`BehaviorFeatureBuilder`。历史查询严格限定在目标评论时间之前。
 
+## D3 Hollenbeck 账号级演示模式
+
+`_download/d3-deployment` 中的 D3 是研究阶段的**账号级**基线：它给每个 reviewer 打一个刷评风险分数，而不是给单条评论判真假。D3 依赖账号的全部评论、商品历史和共评关系图，共 466 维特征。现有单条检测接口最多只收到一条评论和 30 条该账号历史，无法在线重建这些特征，因此演示适配器使用 Hollenbeck 验证集上预先计算并冻结的特征快照。
+
+这一模式与正式 ALBERT-GRU 服务的边界不同：
+
+- **只读取 `user_id`**。请求中的文本、评分、商品和 `behavior_history` 仍会写入检测记录，但不参与 D3 评分；同一账号重复提交会得到相同分数。
+- **只覆盖快照内的账号**。`user_id` 必须是 Hollenbeck 验证集中的原始 reviewer id；不在快照内时接口返回 422。
+- **解释使用 `explanation.d3`**。结果包含账号风险分数、复核阈值、基础分和商品 log-odds 校正，不生成语义/行为细分类或门控权重。
+- **不支持模型评估接口**。D3 的监督单位是账号，不能按评论级 TSV 标签评估。
+
+### 准备演示目录
+
+演示目录不提交到仓库，需要包含三个文件：
+
+```text
+<D3_DEMO_DIRECTORY>/
+  lightgbm.txt       # 冻结的 D3 LightGBM 模型
+  calibration.json   # 阈值 0.8204679102935399、商品 log-odds 权重和商品系数
+  accounts.npz       # Hollenbeck 验证集账号特征快照
+```
+
+本机研究目录中的 `fake-review-detection/_download/d3-deployment`（位于本仓库上级目录，不属于本仓库）已包含这三个文件。若需从研究数据重新生成 `accounts.npz`（只包含 SHA-256 账号键、特征、`cold` 标记和商品列表，不包含原始 reviewer id）：
+
+```bash
+cd 项目代码/software_v1
+python scripts/build_d3_demo_snapshot.py /path/to/fake-review-detection /path/to/d3-deployment --samples 5
+```
+
+脚本读取研究目录中的 `experiments/precision90/reviewer_features_v2.npz`、`d2_graph_embeddings.npz` 和 `_download/public_reviews.zip`，需要后端的 LightGBM、SciPy 和 scikit-learn 依赖。`--samples` 会打印少量 fake/honest reviewer id，供手工演示使用；不要把打印出的研究数据提交到仓库。
+
+### 启动演示
+
+```bash
+cd backend
+export DATABASE_URL=sqlite:///./runtime-d3.db
+export JWT_SECRET_KEY=replace-with-at-least-32-random-characters
+export D3_DEMO_DIRECTORY=/absolute/path/to/d3-deployment
+alembic upgrade head
+INITIAL_ADMIN_USERNAME=admin INITIAL_ADMIN_PASSWORD=replace-me PYTHONPATH=. python ../scripts/init_admin.py
+uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+设置 `D3_DEMO_DIRECTORY` 后，后端会优先加载 D3，不再要求 `MODEL_CONFIG_PATH`、`MODEL_CHECKPOINT_PATH`、`MODEL_MANIFEST_PATH` 或 PyTorch。批量 Worker 使用同一适配器：`python ../scripts/run_worker.py`（同样设置该环境变量）。
+
+冻结验证快照上的可复现指标：7,353 个账号、1,100 个正例；在阈值 `0.8204679102935399` 下检出 241 个真阳性和 23 个假阳性，精确率 91.29%，召回率 21.91%。这些数字只说明该验证快照上的开发结果，不等同于正式生产指标，也不能替代人工审核。
+
 ## 本地开发
 
 后端环境必须安装项目依赖并设置`DATABASE_URL`、JWT和模型环境变量：

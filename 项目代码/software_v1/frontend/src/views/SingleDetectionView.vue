@@ -167,32 +167,38 @@ async function submit() {
         </div>
       </form>
 
-      <AppCard ref="resultCard" title="检测结果" :subtitle="result ? '融合模型输出摘要' : '提交后在此显示'" class="result-card" aria-live="polite">
+      <AppCard ref="resultCard" title="检测结果" :subtitle="result ? (result.account_risk ? 'Hollenbeck 账号快照' : '融合模型输出摘要') : '提交后在此显示'" class="result-card" aria-live="polite">
         <template v-if="result" #extra><span class="tag ok">已完成</span></template>
 
         <div v-if="!result" class="pipeline">
-          <p class="pipeline-intro">每条评论都会依次经过以下环节：</p>
+          <p class="pipeline-intro">提交审核请求后，系统会按当前模型生成风险结果。</p>
           <ol>
             <li v-for="(step, index) in pipeline" :key="step.title"><b>{{ index + 1 }}</b><span><strong>{{ step.title }}</strong><small>{{ step.desc }}</small></span></li>
           </ol>
         </div>
 
         <template v-else>
-          <GaugeChart :value="fakeProbability" :tone="result.authenticity" label="融合虚假概率" />
+          <GaugeChart :value="result.account_risk?.score ?? fakeProbability" :threshold="result.account_risk?.threshold" :tone="result.authenticity" :label="result.account_risk ? '账号刷评风险分数' : '融合虚假概率'" />
           <div class="verdict-tags">
-            <span class="tag" :class="result.authenticity === 'fake' ? 'fake' : 'ok'">{{ authenticityLabels[result.authenticity] }}</span>
+            <span class="tag" :class="result.authenticity === 'fake' ? 'fake' : 'ok'">{{ result.account_risk ? (result.account_risk.flagged ? '账号待复核' : '账号低于复核阈值') : authenticityLabels[result.authenticity] }}</span>
             <span class="tag" :class="actionTone[result.action]">建议{{ actionLabels[result.action] }}</span>
           </div>
           <dl class="result-fields">
-            <div><dt>置信度</dt><dd class="num">{{ percent(result.confidence) }}</dd></div>
-            <div><dt>语义类型</dt><dd>{{ semanticLabels[result.semantic_type] }}</dd></div>
-            <div><dt>行为类型</dt><dd :class="{ muted: result.behavior_type === 'insufficient_evidence' }">{{ behaviorLabels[result.behavior_type] }}</dd></div>
-            <div><dt>风险来源</dt><dd>{{ riskLabels[result.risk_source] }}</dd></div>
+            <div v-if="result.account_risk"><dt>评分对象</dt><dd>账号（reviewer）</dd></div>
+            <div v-if="result.account_risk"><dt>复核阈值</dt><dd class="num">{{ percent(result.account_risk.threshold) }}</dd></div>
+            <div v-if="result.account_risk"><dt>商品校正</dt><dd class="num">{{ result.account_risk.product_logit_adjustment.toFixed(4) }}</dd></div>
+            <div v-if="!result.account_risk"><dt>置信度</dt><dd class="num">{{ percent(result.confidence) }}</dd></div>
+            <div v-if="!result.account_risk"><dt>语义类型</dt><dd>{{ semanticLabels[result.semantic_type] }}</dd></div>
+            <div v-if="!result.account_risk"><dt>行为类型</dt><dd :class="{ muted: result.behavior_type === 'insufficient_evidence' }">{{ behaviorLabels[result.behavior_type] }}</dd></div>
+            <div v-if="!result.account_risk"><dt>风险来源</dt><dd>{{ riskLabels[result.risk_source] }}</dd></div>
             <div><dt>模型版本</dt><dd class="num">{{ result.model_version }}</dd></div>
             <div><dt>任务编号</dt><dd class="num" :title="taskId">{{ shortId(taskId, 6) }}</dd></div>
           </dl>
-          <p v-if="result.behavior_type === 'insufficient_evidence'" class="alert-bar warn insufficient-note">
+          <p v-if="!result.account_risk && result.behavior_type === 'insufficient_evidence'" class="alert-bar warn insufficient-note">
             <Info :size="15" /><span><b>行为证据不足</b>未提供可用历史，该状态不表示用户行为正常。</span>
+          </p>
+          <p v-if="result.account_risk" class="alert-bar info insufficient-note">
+            <Info :size="15" /><span><b>账号级评分</b>D3 使用 Hollenbeck 冻结快照中的账号历史、商品历史和共评关系；本次提交的文本与行为历史不参与评分，同一账号重复提交会得到相同分数。</span>
           </p>
           <RouterLink :to="`/results/${result.result_id}`" class="btn primary full-analysis">查看完整分析<ArrowRight :size="15" /></RouterLink>
         </template>

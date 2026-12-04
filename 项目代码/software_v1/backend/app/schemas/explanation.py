@@ -9,6 +9,21 @@ SEMANTIC_KEYS = ("real", "misleading", "exaggerated", "advertising")
 BEHAVIOR_KEYS = ("normal", "review_manipulation", "crowdturfing", "bot_like", "insufficient_evidence")
 
 
+class AccountRiskOutput(StrictModel):
+    score: Probability
+    threshold: Probability
+    flagged: bool
+    base_score: Probability
+    product_logit_adjustment: float
+    source: str
+
+
+class AccountRiskExplanation(StrictModel):
+    schema_version: str = Field(pattern=r"^explanation\.d3$")
+    account_risk: AccountRiskOutput
+    limitations: tuple[str, str, str, str]
+
+
 class FinalExplanation(StrictModel):
     authenticity: Authenticity
     confidence: Probability

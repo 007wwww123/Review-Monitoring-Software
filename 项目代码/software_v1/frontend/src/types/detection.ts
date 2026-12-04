@@ -1,5 +1,5 @@
 import type { Action, Authenticity, BehaviorType, RiskSource, SemanticType, TaskStatus } from './enums';
-import type { Explanation } from './explanation';
+import type { AccountRisk, AccountRiskExplanation, Explanation } from './explanation';
 
 export interface BehaviorHistoryItem { review_id?: string; prod_id: string; rating: number; date: string; text: string }
 export interface SingleDetectionRequest { review_id?: string; user_id: string; prod_id: string; rating: number; date: string; text: string; behavior_history?: BehaviorHistoryItem[] }
@@ -15,6 +15,7 @@ export interface DetectionResultSummary {
   risk_source: RiskSource;
   action: Action;
   model_version: string;
+  account_risk?: AccountRisk | null;
 }
 export interface SingleDetectionResponse { task: DetectionSubmitResponse; result: DetectionResultSummary }
 export interface DetectionResultResponse {
@@ -31,6 +32,6 @@ export interface DetectionResultResponse {
   risk_source: RiskSource;
   action: Action;
   model_version: string;
-  explanation: Explanation | null;
+  explanation: Explanation | AccountRiskExplanation | null;
   created_at: string;
 }

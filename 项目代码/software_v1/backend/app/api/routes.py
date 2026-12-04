@@ -6,7 +6,8 @@ import csv, io
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
-from app.ml.adapter import ModelAdapter, ModelNotReady
+from app.ml.adapter import AccountOutsideSnapshot, ModelAdapter, ModelNotReady
+from app.ml.loader import ModelLoadError
 from app.schemas.auth import (CurrentUserResponse, LoginRequest, LoginResponse,
                               PasswordChangeRequest, UserCreateRequest,
                               UserResponse)
@@ -85,7 +86,9 @@ def submit_detection(
 ):
     try:
         return DetectionService(db, adapter).submit_single(request, created_by=user.id)
-    except (ModelNotReady, RuntimeError) as exc:
+    except AccountOutsideSnapshot as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except (ModelNotReady, ModelLoadError, RuntimeError) as exc:
         db.rollback()
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
@@ -129,8 +132,12 @@ def task_results(task_id: str, page: int = Query(1, ge=1), page_size: int = Quer
 
 def _result_response(row: DetectionResult) -> ResultResponse:
     review = row.review_event
-    proxy = bool((row.explanation or {}).get("behavior", {}).get("is_proxy_task", True))
-    return ResultResponse(result_id=row.id, task_id=row.task.task_no, review_id=review.external_review_id, user_key=review.user_key, product_id=review.product_key, text_excerpt=review.review_text[:240], authenticity=row.authenticity_label, confidence=float(row.authenticity_probability), semantic_type=row.semantic_label, behavior_type=row.behavior_label, risk_source=(row.risk_source or {}).get("value", "uncertain"), action=row.recommendation or "review", model_version=row.model_version.version, data_source="real_model", is_mock=False, is_proxy_task=proxy, explanation=row.explanation, created_at=row.created_at)
+    explanation = row.explanation or {}
+    # D3 是按账号评分：数据库里的 semantic_label/behavior_label 只是满足列约束的占位值，
+    # 不应通过 API 被解读为单条评论的语义或行为结论。
+    account_level = explanation.get("schema_version") == "explanation.d3"
+    proxy = bool(explanation.get("behavior", {}).get("is_proxy_task", True))
+    return ResultResponse(result_id=row.id, task_id=row.task.task_no, review_id=review.external_review_id, user_key=review.user_key, product_id=review.product_key, text_excerpt=review.review_text[:240], authenticity=row.authenticity_label, confidence=float(row.authenticity_probability), semantic_type="uncertain" if account_level else row.semantic_label, behavior_type=row.behavior_label, risk_source=(row.risk_source or {}).get("value", "uncertain"), action=row.recommendation or "review", model_version=row.model_version.version, data_source="real_model", is_mock=False, is_proxy_task=False if account_level else proxy, explanation=row.explanation, created_at=row.created_at)
 
 @router.get("/results", response_model=ResultPage, tags=["results"])
 def results(task_id: str | None = None, keyword: str | None = Query(None, max_length=200), authenticity: str | None = Query(None), action: str | None = Query(None), date_from: date | None = Query(None), date_to: date | None = Query(None), page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100), db: Session = Depends(get_db), _: SysUser = Depends(current_user)):

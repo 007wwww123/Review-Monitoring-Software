@@ -63,6 +63,8 @@ class AdminService:
         if self.adapter is None:
             raise ValueError("real ALBERT-GRU model is not loaded")
 
+        if getattr(self.adapter, "demo_mode", False):
+            raise ValueError("D3 演示使用账号级快照，不支持按评论标签评估的 TSV")
         loaded = self.adapter.loaded_model
         model_row = self.db.scalar(
             select(ModelVersion).where(
@@ -178,25 +180,37 @@ class AdminService:
                 output[str(value)] = output.get(str(value), 0) + 1
             return output
 
+        account_level = bool(
+            task.model_version
+            and task.model_version.version.startswith("d3-hollenbeck-")
+        )
         summary = {
             "total_count": task.total_count,
             "success_count": task.success_count,
             "failed_count": task.failed_count,
-            "authenticity_distribution": counts(
-                row.authenticity_label for row in rows
-            ),
             "risk_level_distribution": counts(row.risk_level for row in rows),
-            "behavior_evidence_distribution": counts(
-                "available" if row.behavior_available else "insufficient"
-                for row in rows
-            ),
             "model_version": (
                 task.model_version.version if task.model_version else None
             ),
             "data_source": "real_model" if task.model_version else "unknown",
             "is_mock": False,
-            "is_proxy_task": True,
+            "is_proxy_task": not account_level,
+            "scoring_unit": "reviewer" if account_level else "review",
         }
+        if account_level:
+            # 账号级结果不能套用“真实性/行为证据”分布。
+            summary["account_risk_distribution"] = counts(
+                "flagged" if row.authenticity_label == "fake" else "below_threshold"
+                for row in rows
+            )
+        else:
+            summary["authenticity_distribution"] = counts(
+                row.authenticity_label for row in rows
+            )
+            summary["behavior_evidence_distribution"] = counts(
+                "available" if row.behavior_available else "insufficient"
+                for row in rows
+            )
         report = ReportMetadata(
             report_no=str(uuid4()),
             task_id=task.id,

@@ -5,6 +5,7 @@ from hashlib import sha256
 from uuid import UUID, uuid4
 
 from app.ml.adapter import ModelAdapter, PredictionResult
+from app.ml.loader import ModelLoadError
 from app.models import DetectionResult, DetectionTask, DetectionTaskItem, ExplanationSnapshot, ModelVersion, OperationLog, ReviewEvent
 from app.repositories.detection import DetectionRepository
 from app.schemas.detection import (
@@ -82,6 +83,9 @@ class DetectionService:
 
     @staticmethod
     def _explanation(prediction: PredictionResult) -> dict:
+        if prediction.account_risk is not None:
+            return {"schema_version": "explanation.d3", "account_risk": prediction.account_risk,
+                    "limitations": prediction.limitations}
         return {
             "schema_version": "explanation.v2",
             "final": {
@@ -180,13 +184,20 @@ class DetectionService:
         model: ModelVersion,
         request: SingleDetectionRequest,
     ) -> tuple[DetectionResult, PredictionResult]:
-        inference_request = self._with_server_history(request)
+        if getattr(self.adapter, "demo_mode", False):
+            if model.version != self.adapter.loaded_model.model_version:
+                raise ModelLoadError("queued task belongs to a different model version")
+            inference_request = request
+        else:
+            if model.version.startswith("d3-hollenbeck-"):
+                raise ModelLoadError("D3 runtime required for this task")
+            inference_request = self._with_server_history(request)
         prediction = self.adapter.predict(inference_request)
         review = self.repo.add_review(self._review(request))
         result = self.repo.add_result(self._result(task, model, review, request, prediction))
         self.db.add(ExplanationSnapshot(
             result_id=result.id,
-            schema_version="explanation.v2",
+            schema_version=result.explanation["schema_version"],
             payload=result.explanation,
         ))
         return result, prediction
@@ -220,6 +231,7 @@ class DetectionService:
             risk_source=prediction.risk_source,
             action=prediction.action,
             model_version=model.version,
+            account_risk=prediction.account_risk,
         )
 
     def submit_single(

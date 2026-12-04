@@ -28,12 +28,26 @@ const creatingReport = ref(false);
 const downloading = ref<'json' | 'csv' | null>(null);
 
 const resultId = computed(() => Number(route.params.resultId));
-const explanation = computed(() => result.value?.explanation ?? null);
+const explanation = computed(() => {
+  const value = result.value?.explanation;
+  return value?.schema_version === 'explanation.v2' ? value : null;
+});
+const accountExplanation = computed(() => {
+  const value = result.value?.explanation;
+  return value?.schema_version === 'explanation.d3' ? value : null;
+});
+const accountRisk = computed(() => accountExplanation.value?.account_risk ?? null);
+const limitations = computed(() => explanation.value?.limitations ?? accountExplanation.value?.limitations ?? []);
+// D3 演示按账号评分；列表里的“该用户其他检测”也要用账号口径，而不是评论真实性口径。
+const isAccountLevel = (item: DetectionRecordItem) => item.model_version.startsWith('d3-hollenbeck-');
+const relatedVerdict = (item: DetectionRecordItem) => isAccountLevel(item)
+  ? (item.authenticity === 'fake' ? '账号待复核' : '账号低于阈值')
+  : authenticityLabels[item.authenticity];
 // 没有解释快照时，由真实性和置信度反推虚假概率
 const fakeProbability = computed(() => {
   const r = result.value;
   if (!r) return 0;
-  return r.explanation?.final.fake_probability ?? fakeProbabilityOf(r);
+  return accountRisk.value?.score ?? explanation.value?.final.fake_probability ?? fakeProbabilityOf(r);
 });
 const semanticItems = computed(() => SEMANTIC_ORDER.map((key) => ({ key, label: semanticLabels[key], value: explanation.value?.semantic.scores[key] ?? 0 })));
 const behaviorItems = computed(() => BEHAVIOR_ORDER.map((key) => ({ key, label: behaviorLabels[key], value: explanation.value?.behavior.scores[key] ?? 0 })));
@@ -154,30 +168,39 @@ watch(() => route.params.resultId, loadResult);
           </div>
         </AppCard>
 
-        <AppCard title="评论与结论" class="summary-card main">
+        <AppCard :title="accountRisk ? '提交记录与账号结论' : '评论与结论'" class="summary-card main">
           <blockquote class="quote">{{ result.text_excerpt || '未保存评论摘要' }}</blockquote>
           <!-- 判定阈值与处置建议在右侧仪表盘里显示，这里放类型结论和追溯信息 -->
           <dl class="facts">
-            <div><dt>语义类型</dt><dd>{{ semanticLabels[result.semantic_type] }}</dd></div>
-            <div><dt>行为类型</dt><dd :class="{ muted: result.behavior_type === 'insufficient_evidence' }">{{ behaviorLabels[result.behavior_type] }}</dd></div>
-            <div><dt>风险来源</dt><dd>{{ riskLabels[result.risk_source] }}</dd></div>
+            <div v-if="accountRisk"><dt>评分对象</dt><dd>账号（reviewer）</dd></div>
+            <div v-if="!accountRisk"><dt>语义类型</dt><dd>{{ semanticLabels[result.semantic_type] }}</dd></div>
+            <div v-if="!accountRisk"><dt>行为类型</dt><dd :class="{ muted: result.behavior_type === 'insufficient_evidence' }">{{ behaviorLabels[result.behavior_type] }}</dd></div>
+            <div v-if="!accountRisk"><dt>风险来源</dt><dd>{{ riskLabels[result.risk_source] }}</dd></div>
             <div><dt>模型版本</dt><dd class="num">{{ result.model_version }}</dd></div>
-            <div><dt>商品标识</dt><dd>{{ result.product_id || '未提供' }}</dd></div>
+            <div><dt>{{ accountRisk ? '提交商品（未参与评分）' : '商品标识' }}</dt><dd>{{ result.product_id || '未提供' }}</dd></div>
             <div><dt>匿名用户</dt><dd class="num" :title="result.user_key || ''">{{ result.user_key ? shortId(result.user_key) : '未提供' }}</dd></div>
             <div><dt>所属任务</dt><dd class="num" :title="result.task_id">{{ shortId(result.task_id, 6) }}</dd></div>
             <div><dt>检测时间</dt><dd class="num">{{ formatDateTime(result.created_at) }}</dd></div>
           </dl>
         </AppCard>
-        <AppCard title="融合判定" class="verdict-card side">
+        <AppCard :title="accountRisk ? '账号风险判定' : '融合判定'" class="verdict-card side">
           <div class="verdict-body">
-            <GaugeChart :value="fakeProbability" :threshold="explanation?.final.threshold" :tone="result.authenticity" label="融合虚假概率" />
+            <GaugeChart :value="fakeProbability" :threshold="accountRisk?.threshold ?? explanation?.final.threshold" :tone="result.authenticity" :label="accountRisk ? '账号刷评风险分数' : '融合虚假概率'" />
             <div class="tag-row">
-              <span class="tag" :class="result.authenticity === 'fake' ? 'fake' : 'ok'">{{ authenticityLabels[result.authenticity] }}</span>
+              <span class="tag" :class="result.authenticity === 'fake' ? 'fake' : 'ok'">{{ accountRisk ? (accountRisk.flagged ? '账号待复核' : '账号低于复核阈值') : authenticityLabels[result.authenticity] }}</span>
               <span class="tag" :class="actionTone[result.action]">建议{{ actionLabels[result.action] }}</span>
             </div>
           </div>
         </AppCard>
 
+        <AppCard v-if="accountRisk" title="D3 评分依据" subtitle="Hollenbeck 验证集冻结快照" class="main">
+          <dl class="facts">
+            <div><dt>评分对象</dt><dd>账号（reviewer）</dd></div>
+            <div><dt>模型基础分</dt><dd>{{ percent(accountRisk.base_score) }}</dd></div>
+            <div><dt>商品风险校正（log-odds）</dt><dd>{{ accountRisk.product_logit_adjustment.toFixed(4) }}</dd></div>
+            <div><dt>复核阈值</dt><dd>{{ percent(accountRisk.threshold) }}</dd></div>
+          </dl>
+        </AppCard>
         <template v-if="explanation">
           <AppCard title="双流融合检测过程" subtitle="语义流与行为流分别编码，再由自适应门控融合；数值为本条评论的模型输出" class="flow-card main">
             <div class="flow">
@@ -247,12 +270,12 @@ watch(() => route.params.resultId, loadResult);
             </AppCard>
           </div>
         </template>
-        <AppCard v-else title="解释数据不可用" class="explanation-empty full">
+        <AppCard v-else-if="!accountRisk" title="解释数据不可用" class="explanation-empty full">
           <p class="empty-text">该结果没有保存解释快照，页面不会补造证据或细分类结论。</p>
         </AppCard>
 
-        <AppCard v-if="explanation" title="解释边界" subtitle="审核与报告须保留以下说明" class="limitations-card full">
-          <ol class="limitations"><li v-for="(item, index) in explanation.limitations" :key="index">{{ item }}</li></ol>
+        <AppCard v-if="limitations.length" title="解释边界" subtitle="审核与报告须保留以下说明" class="limitations-card full">
+          <ol class="limitations"><li v-for="(item, index) in limitations" :key="index">{{ item }}</li></ol>
         </AppCard>
 
         <AppCard v-if="result.user_key" title="该用户的其他检测" :subtitle="relatedTotal ? `同一匿名用户还有 ${relatedTotal} 条检测` : '同一匿名用户的检测记录'" class="related-card full">
@@ -262,7 +285,7 @@ watch(() => route.params.resultId, loadResult);
           <div v-if="related.length" class="related">
             <RouterLink v-for="item in related" :key="item.result_id" :to="`/results/${item.result_id}`" class="related-item">
               <span class="related-text"><p>{{ item.text_excerpt }}</p><small class="num">{{ formatDateTime(item.created_at) }}</small></span>
-              <span class="related-score"><b class="num" :class="item.authenticity">{{ percent(fakeProbabilityOf(item), 0) }}</b><span class="tag" :class="item.authenticity === 'fake' ? 'fake' : 'ok'">{{ authenticityLabels[item.authenticity] }}</span></span>
+              <span class="related-score"><b class="num" :class="item.authenticity">{{ percent(fakeProbabilityOf(item), 0) }}</b><span class="tag" :class="item.authenticity === 'fake' ? 'fake' : 'ok'">{{ relatedVerdict(item) }}</span></span>
             </RouterLink>
           </div>
           <p v-else class="related-empty"><Users :size="16" />暂无其他检测</p>

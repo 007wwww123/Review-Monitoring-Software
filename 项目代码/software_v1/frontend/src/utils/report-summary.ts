@@ -10,6 +10,8 @@ const FIELD_LABELS: Record<string, string> = {
   authenticity_distribution: '真实性分布',
   risk_level_distribution: '风险等级分布',
   behavior_evidence_distribution: '行为证据分布',
+  account_risk_distribution: '账号风险分布',
+  scoring_unit: '评分单位',
   model_version: '模型版本',
 };
 const HIDDEN_FIELDS = new Set(['data_source', 'is_mock', 'is_proxy_task']);
@@ -17,6 +19,8 @@ const VALUE_LABELS: Record<string, string> = {
   ...authenticityLabels,
   ...evidenceStateLabels,
   low: '低风险', medium: '中风险', high: '高风险',
+  reviewer: '账号级', review: '评论级',
+  flagged: '待复核', below_threshold: '低于阈值',
 };
 
 function formatValue(value: unknown): string {

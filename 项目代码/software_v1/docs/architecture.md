@@ -18,6 +18,18 @@
 6. 结果、模型版本、解释快照和操作记录写入MySQL。
 7. 批量请求先写入队列，独立Worker逐条处理并更新进度。
 
+## D3 账号级演示运行时
+
+`D3_DEMO_DIRECTORY` 存在时，`app/ml/runtime.py` 选择 `D3DemoAdapter`，正式 ALBERT-GRU 模型变量不再参与加载。D3 的监督与评分单位是 reviewer：
+
+1. `accounts.npz` 保存 Hollenbeck 验证集的匿名账号键、466 维冻结特征、`cold` 标记和商品列表；
+2. `D3Scorer` 调用 LightGBM 得到基础分，再按 `calibration.json` 中的商品 log-odds 系数做校正；strict cold 账号跳过商品校正；
+3. 单条接口仍然接收一条评论和最多 30 条历史，但适配器只读取 `user_id` 做快照查找，文本和请求历史不参与评分；
+4. 结果解释写为 `explanation.d3`，只包含账号风险字段，不生成语义/行为分类或门控权重；
+5. 快照外账号抛出 `AccountOutsideSnapshot`，API 返回 422；Worker 将对应批量项标记为失败。
+
+该模式用于本地研究演示，不替代正式评论级融合模型，也不支持按评论标签运行的模型评估接口。D3 加权得到的仍是账号风险分数，不是对单条评论的事实认定。
+
 ## 运行时
 
 FastAPI使用lifespan加载一次模型并保存到`app.state`。批量Worker是独立进程，也只在进程启动时加载一次。模型身份由manifest和SHA-256决定，网页不支持热切换。
