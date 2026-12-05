@@ -8,7 +8,7 @@ import AppLogo from '../AppLogo.vue';
 import { APP_NAME, APP_VERSION } from '../../brand';
 import { NAVIGATION, isGroup, matchRoute, type NavEntry, type NavLeaf } from '../../navigation';
 
-const props = defineProps<{ collapsed: boolean; reviewCount: number | null; isAdmin: boolean }>();
+const props = defineProps<{ collapsed: boolean; reviewCount: number | null; reviewCountUnit?: '账号' | '记录'; isAdmin: boolean }>();
 const route = useRoute();
 
 const match = computed(() => matchRoute(route.path, route.hash, route.params));
@@ -50,11 +50,11 @@ const nameLines = computed(() => {
             <div class="group-inner">
               <RouterLink
                 v-for="leaf in entry.children" :key="leaf.key" :to="leaf.to" class="leaf child"
-                :class="{ active: isActive(leaf) }" :title="collapsed ? leaf.label : undefined"
+                :class="{ active: isActive(leaf), 'with-badge': leaf.badge }" :title="collapsed ? leaf.label : undefined"
               >
                 <component :is="leaf.icon" :size="18" :stroke-width="1.7" />
                 <span class="fade">{{ leaf.label }}</span>
-                <em v-if="leaf.badge && reviewCount" class="nav-badge num">{{ reviewCount > 99 ? '99+' : reviewCount }}</em>
+                <em v-if="leaf.badge && reviewCount" class="nav-badge num" :title="`队列${reviewCountUnit ?? '记录'}数`">{{ reviewCount }} {{ reviewCountUnit ?? '记录' }}</em>
               </RouterLink>
             </div>
           </div>
@@ -97,6 +97,7 @@ const nameLines = computed(() => {
 .leaf:hover, .group-head:hover { background: var(--color-surface-muted); }
 .leaf.active { background: var(--color-primary-soft); color: var(--color-primary); }
 .leaf.child { padding-left: 46px; }
+.leaf.child.with-badge { gap: 7px; padding-right: 4px; }
 .leaf.child svg { color: var(--color-text-secondary); }
 .leaf.child.active svg { color: var(--color-primary); }
 .group.child-active > .group-head { color: var(--color-primary); }

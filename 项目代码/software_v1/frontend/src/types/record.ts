@@ -1,5 +1,7 @@
 import type { Action, Authenticity, BehaviorType, RiskSource, SemanticType } from './enums';
 
+import type { RiskLevel } from './account-review';
+
 export interface DetectionRecordItem {
   result_id: number;
   task_id: string;
@@ -19,6 +21,7 @@ export interface DetectionRecordItem {
   data_source: 'mock' | 'proxy_task' | 'real_model';
   is_mock: boolean;
   is_proxy_task: boolean;
+  risk_level?: RiskLevel;
   created_at: string;
 }
 

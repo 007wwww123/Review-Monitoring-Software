@@ -6,7 +6,7 @@ import DualStreamIllustration from './components/DualStreamIllustration.vue';
 import AppHeader from './components/layout/AppHeader.vue';
 import AppSidebar from './components/layout/AppSidebar.vue';
 import AppTabs from './components/layout/AppTabs.vue';
-import { getDetectionRecords } from './api/client';
+import { ApiError, getAccountQueue, getDetectionRecords } from './api/client';
 import { getSession } from './auth';
 import { APP_NAME, APP_VERSION } from './brand';
 
@@ -29,12 +29,20 @@ const session = computed(() => {
   return getSession();
 });
 
-// 侧栏"待复核队列"的角标：处置建议为人工复核的结果总数，切换页面时刷新
+// D3 角标统计进入队列的账号，旧服务仍使用检测记录数。
 const reviewCount = ref<number | null>(null);
+const reviewCountUnit = ref<'账号' | '记录'>('账号');
 async function loadReviewCount() {
   if (isAuthLayout.value || !session.value) return;
   try {
-    reviewCount.value = (await getDetectionRecords({ page: 1, page_size: 1, action: 'review' })).total;
+    try {
+      reviewCount.value = (await getAccountQueue({ page: 1, page_size: 1 })).candidate_accounts;
+      reviewCountUnit.value = '账号';
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.status !== 404) throw error;
+      reviewCount.value = (await getDetectionRecords({ page: 1, page_size: 1, action: 'review' })).total;
+      reviewCountUnit.value = '记录';
+    }
   } catch {
     reviewCount.value = null;
   }
@@ -62,7 +70,7 @@ const reloadCount = ref(0);
   </div>
 
   <div v-else class="shell" :class="{ collapsed: sidebarCollapsed }">
-    <AppSidebar :collapsed="sidebarCollapsed" :review-count="reviewCount" :is-admin="session?.role === 'admin'" />
+    <AppSidebar :collapsed="sidebarCollapsed" :review-count="reviewCount" :review-count-unit="reviewCountUnit" :is-admin="session?.role === 'admin'" />
     <div class="workspace">
       <div class="workspace-head">
         <AppHeader :collapsed="sidebarCollapsed" @toggle="toggleSidebar" />

@@ -17,7 +17,19 @@ def session():
 
 def test_expected_core_tables_are_declared():
     names = set(Base.metadata.tables)
-    assert names == {"sys_user", "review_event", "detection_task", "detection_task_item", "detection_result", "model_version", "evaluation_report", "operation_log", "explanation_snapshot", "report_metadata"}
+    assert names == {
+        "sys_user",
+        "review_event",
+        "detection_task",
+        "detection_task_item",
+        "detection_result",
+        "model_version",
+        "evaluation_report",
+        "operation_log",
+        "explanation_snapshot",
+        "report_metadata",
+        "account_review_decision",
+    }
 
 
 def test_review_history_query_has_composite_index():

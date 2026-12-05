@@ -4,6 +4,7 @@ import os
 from fastapi import FastAPI
 
 from app.api.routes import router
+from app.api.account_review import router as account_review_router
 from app.db.session import dispose_database, initialize_database
 from app.ml.adapter import ModelAdapter
 from app.ml.loader import ModelLoadError, load_model_from_environment
@@ -41,6 +42,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Fake Review Detection API", version="1.0.0", lifespan=lifespan)
 app.include_router(router)
+app.include_router(account_review_router)
 
 
 @app.get("/", tags=["system"])

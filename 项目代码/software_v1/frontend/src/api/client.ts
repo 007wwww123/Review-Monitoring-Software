@@ -11,6 +11,7 @@ import type {
   ModelVersionResponse,
   EvaluationResponse,
 } from '../types';
+import type { AccountDecision, AccountDecisionInput, AccountQueuePage, AccountQueueQuery } from '../types/account-review';
 import type { CurrentUserResponse, LoginRequest, LoginResponse, PasswordChangeRequest, UserCreateRequest, UserResponse } from '../types/auth';
 import { clearSession, getToken, saveSession } from '../auth';
 
@@ -131,6 +132,23 @@ export function getDetectionRecords(query: DetectionRecordQuery): Promise<Detect
   if (query.date_from) params.set('date_from', query.date_from);
   if (query.date_to) params.set('date_to', query.date_to);
   return requestJson(`/api/v1/results?${params.toString()}`);
+}
+
+export function getAccountQueue(query: AccountQueueQuery): Promise<AccountQueuePage> {
+  const params = new URLSearchParams({ page: String(query.page), page_size: String(query.page_size) });
+  if (query.keyword) params.set('keyword', query.keyword);
+  if (query.date_from) params.set('date_from', query.date_from);
+  if (query.date_to) params.set('date_to', query.date_to);
+  if (query.review_status) params.set('review_status', query.review_status);
+  return requestJson(`/api/v1/review/accounts?${params.toString()}`);
+}
+
+export function getAccountDecision(resultId: number): Promise<AccountDecision | null> {
+  return requestJson(`/api/v1/results/${resultId}/account-review`);
+}
+
+export function saveAccountDecision(resultId: number, decision: AccountDecisionInput): Promise<AccountDecision> {
+  return requestJson(`/api/v1/results/${resultId}/account-review`, { method: 'PUT', body: JSON.stringify(decision) });
 }
 
 export function getServiceHealth(): Promise<{ status: string; model?: string }> {

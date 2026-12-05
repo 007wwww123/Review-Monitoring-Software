@@ -74,3 +74,35 @@ describe('DetectionRecordsView', () => {
     expect(wrapper.text()).toContain('重新加载');
   });
 });
+
+it('shows D3 account counts, model risk and the saved review in the queue', async () => {
+  server.use(http.get('/api/v1/review/accounts', ({ request }) => {
+    const status = new URL(request.url).searchParams.get('review_status');
+    return HttpResponse.json({
+      total: status === 'pending' ? 0 : 1,
+      candidate_accounts: 1,
+      candidate_records: 2,
+      items: status === 'pending' ? [] : [{
+        user_key: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+        result_id: 4321, score: 0.9, risk_level: 'medium', record_count: 2,
+        created_at: '2026-12-05T00:00:00',
+        decision: { decision: 'approved', action: 'keep', note: 'checked', reviewer_id: 1, reviewed_at: '2026-12-05T00:00:00' },
+      }],
+    });
+  }));
+  const wrapper = mount(DetectionRecordsView, {
+    props: { mode: 'review' },
+    global: { stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } },
+  });
+  await settle();
+  expect(wrapper.get('.head-stats').text()).toContain('入队账号数1个');
+  expect(wrapper.get('.head-stats').text()).toContain('入队检测记录数2条');
+  const row = wrapper.get('.account-table tbody tr');
+  expect(row.findAll('td').map((cell) => cell.text()).slice(1, 5)).toEqual(['2 条', '90.0%', '中', '通过保留']);
+  expect(row.get('a').attributes('href')).toBe('/results/4321?from=review');
+  await wrapper.get('.action-select').setValue('pending');
+  await wrapper.get('form').trigger('submit');
+  await settle();
+  expect(wrapper.get('.table-foot').text()).toContain('共 0 个账号');
+  expect(wrapper.get('.head-stats').text()).toContain('入队账号数1个');
+});

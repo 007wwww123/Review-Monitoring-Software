@@ -1,6 +1,12 @@
 // 检测结果相关的标签文案与格式化，各页面统一从这里取。
 import type { Action, Authenticity, BehaviorType, RiskSource, SemanticType } from './types';
 
+import type { ReviewDecision, RiskLevel } from './types/account-review';
+
+export const riskLevelLabels: Record<RiskLevel, string> = { low: '低', medium: '中', high: '高', unknown: '未知' };
+export const riskLevelTone = { low: 'ok', medium: 'warn', high: 'fake', unknown: 'neutral' } as const;
+export const reviewDecisionLabels: Record<ReviewDecision, string> = { approved: '通过', rejected: '驳回' };
+
 export const authenticityLabels: Record<Authenticity, string> = { real: '真实', fake: '疑似虚假' };
 export const semanticLabels: Record<SemanticType, string> = {
   real: '真实语义', misleading: '误导性', exaggerated: '夸张性', advertising: '广告性', none: '无', uncertain: '不确定',

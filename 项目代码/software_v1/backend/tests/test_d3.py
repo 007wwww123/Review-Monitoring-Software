@@ -1,6 +1,7 @@
 """Contract tests for the frozen D3 Hollenbeck account-risk demo."""
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
@@ -300,3 +301,84 @@ def test_d3_outside_snapshot_returns_422(d3_client: TestClient):
     )
     assert response.status_code == 422
     assert "Hollenbeck" in response.json()["detail"]
+
+
+def test_account_queue_groups_before_paging_and_shares_saved_decision(d3_client, d3_directory, monkeypatch):
+    headers = _headers(d3_client)
+    queue_url = "/api/v1/review/accounts"
+    assert d3_client.get(queue_url, headers=headers).status_code == 404
+    monkeypatch.setenv("D3_DEMO_DIRECTORY", str(d3_directory))
+    assert d3_client.get(queue_url).status_code == 401
+    assert d3_client.get(queue_url, headers=headers).json()["total"] == 0
+
+    predict = app.state.model_adapter.predict
+
+    def flagged(request):
+        original = predict(request)
+        return replace(
+            original,
+            action="review",
+            authenticity="fake",
+            authenticity_scores={"fake": 0.9, "real": 0.1},
+            confidence=0.9,
+            account_risk={**original.account_risk, "score": 0.9, "flagged": True},
+        )
+
+    monkeypatch.setattr(app.state.model_adapter, "predict", flagged)
+    result_ids = []
+    for suffix in ("first", "second"):
+        response = d3_client.post("/api/v1/detections", json=_payload(UID, f"queue-{suffix}"), headers=headers)
+        assert response.status_code == 202
+        result_ids.append(response.json()["result"]["result_id"])
+    first, second = result_ids
+    queue = d3_client.get(queue_url, params={"page_size": 1}, headers=headers).json()
+    assert queue["candidate_accounts"] == queue["total"] == 1
+    assert queue["candidate_records"] == 2
+    account, = queue["items"]
+    assert account["record_count"] == 2
+    assert account["result_id"] == second
+    assert account["risk_level"] == "medium"
+    assert account["decision"] is None
+    assert d3_client.get(queue_url, params={"page": 2, "page_size": 1}, headers=headers).json()["items"] == []
+    filtered = d3_client.get(queue_url, params={"keyword": "queue-first"}, headers=headers).json()
+    assert filtered["total"] == 1
+    assert filtered["items"][0]["result_id"] == first
+    assert filtered["items"][0]["record_count"] == 1
+    assert filtered["candidate_records"] == 2
+
+    first_url = f"/api/v1/results/{first}/account-review"
+    second_url = f"/api/v1/results/{second}/account-review"
+    payload = {"decision": "approved", "action": "keep", "note": "  reviewed  "}
+    assert d3_client.get(first_url, headers=headers).json() is None
+    assert d3_client.put(first_url, json=payload).status_code == 401
+    assert d3_client.put(first_url, json={**payload, "reviewer_id": 99}, headers=headers).status_code == 422
+    saved = d3_client.put(first_url, json=payload, headers=headers).json()
+    assert saved["reviewer_id"] == 1
+    assert saved["note"] == "reviewed"
+    assert saved["reviewed_at"]
+    assert d3_client.get(second_url, headers=headers).json() == saved
+    assert d3_client.get(queue_url, params={"review_status": "pending"}, headers=headers).json()["total"] == 0
+    reviewed = d3_client.get(queue_url, params={"review_status": "decided"}, headers=headers).json()
+    assert reviewed["items"][0]["decision"] == saved
+
+    updated = d3_client.put(second_url, json={"decision": "rejected", "action": "block"}, headers=headers).json()
+    assert d3_client.get(first_url, headers=headers).json() == updated
+    assert updated["decision"] == "rejected" and updated["note"] == ""
+    detail = d3_client.get(f"/api/v1/results/{second}", headers=headers).json()
+    assert detail["action"] == "review"
+    assert detail["risk_level"] == "medium"
+
+
+def test_operator_can_read_but_cannot_write_account_review(d3_client, d3_directory, monkeypatch):
+    monkeypatch.setenv("D3_DEMO_DIRECTORY", str(d3_directory))
+    headers = _headers(d3_client)
+    with next(app.dependency_overrides[get_db]()) as db:
+        db.add(SysUser(username="operator", password_hash=hash_password("test-password"), role="operator", status="active"))
+        db.commit()
+    response = d3_client.post("/api/v1/detections", json=_payload(UID, "operator-case"), headers=headers)
+    url = f"/api/v1/results/{response.json()['result']['result_id']}/account-review"
+    login = d3_client.post("/api/v1/auth/login", json={"username": "operator", "password": "test-password"})
+    operator = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    assert d3_client.get(url, headers=operator).status_code == 200
+    assert d3_client.put(url, json={"decision": "approved", "action": "keep"}, headers=operator).status_code == 403
+    assert d3_client.get(url, headers=headers).json() is None

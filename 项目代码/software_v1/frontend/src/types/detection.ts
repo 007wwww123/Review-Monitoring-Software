@@ -1,3 +1,4 @@
+import type { RiskLevel } from './account-review';
 import type { Action, Authenticity, BehaviorType, RiskSource, SemanticType, TaskStatus } from './enums';
 import type { AccountRisk, AccountRiskExplanation, Explanation } from './explanation';
 
@@ -33,5 +34,6 @@ export interface DetectionResultResponse {
   action: Action;
   model_version: string;
   explanation: Explanation | AccountRiskExplanation | null;
+  risk_level?: RiskLevel;
   created_at: string;
 }

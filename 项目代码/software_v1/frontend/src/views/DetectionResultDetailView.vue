@@ -5,6 +5,7 @@ import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, FileJson, FileSearch,
 import { ApiError, createTaskReport, downloadTaskReport, getDetectionRecords, getDetectionResult } from '../api/client';
 import type { DetectionRecordItem, DetectionResultResponse, ReportSummaryResponse } from '../types';
 import AppCard from '../components/AppCard.vue';
+import AccountReviewForm from '../components/AccountReviewForm.vue';
 import PageHeader from '../components/layout/PageHeader.vue';
 import { reportSummaryRows } from '../utils/report-summary';
 import ScoreBars from '../components/ScoreBars.vue';
@@ -13,10 +14,11 @@ import GaugeChart from '../components/charts/GaugeChart.vue';
 import RadarChart from '../components/charts/RadarChart.vue';
 import {
   BEHAVIOR_ORDER, SEMANTIC_ORDER, actionLabels, actionTone, authenticityLabels, behaviorLabels, evidenceStateLabels,
-  fakeProbabilityOf, formatDateTime, percent, riskLabels, semanticLabels, shortId,
+  fakeProbabilityOf, formatDateTime, percent, riskLabels, riskLevelLabels, riskLevelTone, semanticLabels, shortId,
 } from '../labels';
 
 const route = useRoute();
+const fromReview = computed(() => route.query.from === 'review');
 const result = ref<DetectionResultResponse | null>(null);
 const report = ref<ReportSummaryResponse | null>(null);
 const related = ref<DetectionRecordItem[]>([]);
@@ -41,7 +43,7 @@ const limitations = computed(() => explanation.value?.limitations ?? accountExpl
 // D3 演示按账号评分；列表里的“该用户其他检测”也要用账号口径，而不是评论真实性口径。
 const isAccountLevel = (item: DetectionRecordItem) => item.model_version.startsWith('d3-hollenbeck-');
 const relatedVerdict = (item: DetectionRecordItem) => isAccountLevel(item)
-  ? (item.authenticity === 'fake' ? '账号待复核' : '账号低于阈值')
+  ? (item.authenticity === 'fake' ? '达到复核阈值' : '低于复核阈值')
   : authenticityLabels[item.authenticity];
 // 没有解释快照时，由真实性和置信度反推虚假概率
 const fakeProbability = computed(() => {
@@ -139,7 +141,7 @@ watch(() => route.params.resultId, loadResult);
     <PageHeader title="检测结果详情" :icon="FileSearch">
       <template #desc><span class="num">{{ result ? `评论编号 ${result.review_id || `#${result.result_id}`} · 检测于 ${formatDateTime(result.created_at)}` : '正在读取检测结果' }}</span></template>
       <template #actions>
-        <RouterLink to="/results" class="btn"><ArrowLeft :size="15" />返回列表</RouterLink>
+        <RouterLink :to="fromReview ? '/review' : '/results'" class="btn"><ArrowLeft :size="15" />返回列表</RouterLink>
         <button v-if="result" type="button" class="btn primary report-create" :disabled="creatingReport" @click="generateReport">
           <FileText :size="15" />{{ creatingReport ? '生成中…' : report ? '重新生成报告' : '生成任务报告' }}
         </button>
@@ -187,11 +189,14 @@ watch(() => route.params.resultId, loadResult);
           <div class="verdict-body">
             <GaugeChart :value="fakeProbability" :threshold="accountRisk?.threshold ?? explanation?.final.threshold" :tone="result.authenticity" :label="accountRisk ? '账号刷评风险分数' : '融合虚假概率'" />
             <div class="tag-row">
-              <span class="tag" :class="result.authenticity === 'fake' ? 'fake' : 'ok'">{{ accountRisk ? (accountRisk.flagged ? '账号待复核' : '账号低于复核阈值') : authenticityLabels[result.authenticity] }}</span>
+              <span class="tag" :class="result.authenticity === 'fake' ? 'fake' : 'ok'">{{ accountRisk ? (accountRisk.flagged ? '达到复核阈值' : '低于复核阈值') : authenticityLabels[result.authenticity] }}</span>
+              <span v-if="result.risk_level" class="tag" :class="riskLevelTone[result.risk_level]">风险等级 · {{ riskLevelLabels[result.risk_level] }}</span>
               <span class="tag" :class="actionTone[result.action]">建议{{ actionLabels[result.action] }}</span>
             </div>
           </div>
         </AppCard>
+
+        <AccountReviewForm v-if="accountRisk && result.user_key" :key="result.result_id" :result-id="result.result_id" :suggested-action="result.action" class="full" />
 
         <AppCard v-if="accountRisk" title="D3 评分依据" subtitle="Hollenbeck 验证集冻结快照" class="main">
           <dl class="facts">
@@ -283,7 +288,7 @@ watch(() => route.params.resultId, loadResult);
             <RouterLink :to="{ path: '/results', query: { keyword: result.user_key } }" class="btn text small">在检测记录中查看全部<ArrowRight :size="14" /></RouterLink>
           </template>
           <div v-if="related.length" class="related">
-            <RouterLink v-for="item in related" :key="item.result_id" :to="`/results/${item.result_id}`" class="related-item">
+            <RouterLink v-for="item in related" :key="item.result_id" :to="`/results/${item.result_id}${fromReview ? '?from=review' : ''}`" class="related-item">
               <span class="related-text"><p>{{ item.text_excerpt }}</p><small class="num">{{ formatDateTime(item.created_at) }}</small></span>
               <span class="related-score"><b class="num" :class="item.authenticity">{{ percent(fakeProbabilityOf(item), 0) }}</b><span class="tag" :class="item.authenticity === 'fake' ? 'fake' : 'ok'">{{ relatedVerdict(item) }}</span></span>
             </RouterLink>
@@ -356,7 +361,7 @@ watch(() => route.params.resultId, loadResult);
 
 .verdict-card { text-align: center; }
 .verdict-card :deep(.card-head) { text-align: left; }
-.tag-row { display: flex; justify-content: center; gap: 8px; margin-top: 8px; }
+.tag-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 8px; }
 .legend { display: flex; flex-direction: column; gap: 10px; margin: 8px 0 0; padding: 0; list-style: none; color: var(--color-text-secondary); font-size: 13px; }
 .legend li { display: flex; align-items: center; gap: 8px; }
 .legend i { width: 8px; height: 8px; border-radius: 2px; }

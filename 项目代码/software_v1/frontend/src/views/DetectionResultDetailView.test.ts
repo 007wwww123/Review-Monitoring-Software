@@ -2,18 +2,20 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { HttpResponse, http } from 'msw';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { saveSession } from '../auth';
 import { server } from '../mocks/server';
 import DetectionResultDetailView from './DetectionResultDetailView.vue';
 
-async function mountDetail(resultId = 3001) {
+async function mountDetail(resultId = 3001, query = '') {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
+      { path: '/review', component: { template: '<div />' } },
       { path: '/results', component: { template: '<div />' } },
       { path: '/results/:resultId', component: DetectionResultDetailView },
     ],
   });
-  await router.push(`/results/${resultId}`);
+  await router.push(`/results/${resultId}${query}`);
   await router.isReady();
   const wrapper = mount(DetectionResultDetailView, { global: { plugins: [router] } });
   await flushPromises();
@@ -103,4 +105,48 @@ describe('DetectionResultDetailView', () => {
     expect(wrapper.find('.gauge').exists()).toBe(true);
     expect(wrapper.find('.donut').exists()).toBe(true);
   });
+});
+
+it('saves and reloads D3 account recognition from the same detail route', async () => {
+  let saved: Record<string, unknown> | null = null;
+  server.use(
+    http.get('/api/v1/results/4321', () => HttpResponse.json({
+      result_id: 4321, task_id: 'demo-task', review_id: 'demo-review', user_key: 'demo-account',
+      authenticity: 'fake', confidence: 0.9, risk_level: 'medium', action: 'review',
+      model_version: 'd3-hollenbeck-test', created_at: '2026-12-05T00:00:00',
+      explanation: {
+        schema_version: 'explanation.d3',
+        account_risk: { score: 0.9, threshold: 0.8, flagged: true, base_score: 0.89, product_logit_adjustment: 0.1, source: 'test' },
+        limitations: [],
+      },
+    })),
+    http.get('/api/v1/results/4321/account-review', () => HttpResponse.json(saved)),
+    http.put('/api/v1/results/4321/account-review', async ({ request }) => {
+      saved = { ...await request.json() as object, reviewer_id: 2, reviewed_at: '2026-12-05T00:00:00' };
+      return HttpResponse.json(saved);
+    }),
+  );
+  saveSession({ user_id: 2, username: 'reviewer', role: 'reviewer', access_token: 'test', expires_at: '', token_type: 'bearer' });
+  try {
+    const wrapper = await mountDetail(4321, '?from=review');
+    expect(wrapper.get('.verdict-card').text()).toContain('风险等级 · 中');
+    expect(wrapper.get('a[href="/review"]').text()).toContain('返回列表');
+    expect(wrapper.find('.fusion-card').exists()).toBe(false);
+    const [decision, action] = wrapper.findAll('.review-fields select');
+    await decision.setValue('rejected');
+    await action.setValue('block');
+    await wrapper.get('.review-fields textarea').setValue('人工审核备注');
+    await wrapper.get('form:has(.review-fields)').trigger('submit');
+    await flushPromises();
+    expect(saved).toMatchObject({ decision: 'rejected', action: 'block', note: '人工审核备注' });
+    expect(wrapper.text()).toContain('人工认定已保存');
+    wrapper.unmount();
+    const reopened = await mountDetail(4321, '?from=review');
+    expect(reopened.get('.saved-decision').text()).toContain('人工审核备注');
+    expect(reopened.get('.saved-decision').text()).toContain('驳回');
+    expect(reopened.get('.verdict-card').text()).toContain('建议人工复核');
+    reopened.unmount();
+  } finally {
+    localStorage.clear();
+  }
 });
