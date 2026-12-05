@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from pydantic import Field
 from .common import StrictModel
 from .common import Action, Authenticity, BehaviorType, Probability, RiskSource, SemanticType
@@ -30,6 +30,7 @@ class ResultResponse(StrictModel):
     user_key: str | None; product_id: str | None; text_excerpt: str
     data_source: str; is_mock: bool; is_proxy_task: bool
     explanation: Explanation | AccountRiskExplanation | None; created_at: datetime
+    review_date: date | None = None
 
 class ResultPage(StrictModel):
     items: list[ResultResponse]; page: int; page_size: int; total: int

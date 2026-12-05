@@ -133,15 +133,25 @@ def test_batch_detection_route_returns_one_task(client):
     assert status.json()["completed_count"] == 0
 
 
-def test_authenticated_result_detail_returns_typed_explanation(client):
+def test_authenticated_results_return_review_date_and_typed_explanation(client):
     headers = auth_headers(client)
-    submitted = client.post("/api/v1/detections/single", json=payload("detail-1"), headers=headers).json()
+    request = payload("detail-1")
+    review_date = datetime.fromisoformat(request["date"]).date().isoformat()
+    submitted = client.post("/api/v1/detections/single", json=request, headers=headers).json()
     result_id = submitted["result"]["result_id"]
+
+    listed = client.get("/api/v1/results", headers=headers)
+    assert listed.status_code == 200
+    item, = listed.json()["items"]
+    assert item["result_id"] == result_id
+    assert item["review_date"] == review_date
+
     response = client.get(f"/api/v1/results/{result_id}", headers=headers)
     assert response.status_code == 200
     body = response.json()
     assert body["result_id"] == result_id
     assert body["task_id"] == submitted["task"]["task_id"]
+    assert body["review_date"] == review_date
     assert body["explanation"]["behavior"]["selected_type"] == "insufficient_evidence"
     assert len(body["explanation"]["limitations"]) == 4
 

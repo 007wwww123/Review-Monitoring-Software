@@ -14,6 +14,8 @@ export interface DetectionRecordItem {
   risk_source: RiskSource;
   action: Action;
   model_version: string;
+  /** 评论发生日期（来自源数据，YYYY-MM-DD）；旧后端可能没有该字段 */
+  review_date?: string | null;
   data_source: 'mock' | 'proxy_task' | 'real_model';
   is_mock: boolean;
   is_proxy_task: boolean;

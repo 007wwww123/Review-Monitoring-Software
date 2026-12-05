@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, shallowRef } from 'vue';
 import { AlertCircle, ArrowRight, ClipboardCheck, Database, FileSearch, Info, Layers3, RefreshCw, ShieldAlert, UserX } from 'lucide-vue-next';
-import { ApiError, getDetectionRecords, getServiceHealth } from '../api/client';
+import { ApiError, getServiceHealth } from '../api/client';
+import { getOverviewRecords, type OverviewRecord } from '../api/overview-records';
 import type { DetectionRecordItem } from '../types';
+import AccountRiskOverview from '../components/AccountRiskOverview.vue';
 import AppCard from '../components/AppCard.vue';
 import ScoreBars from '../components/ScoreBars.vue';
 import DonutChart from '../components/charts/DonutChart.vue';
@@ -10,9 +12,11 @@ import TrendChart from '../components/charts/TrendChart.vue';
 import PageHeader from '../components/layout/PageHeader.vue';
 import { BEHAVIOR_ORDER, SEMANTIC_ORDER, actionLabels, actionTone, authenticityLabels, behaviorLabels, fakeProbabilityOf, formatDateTime, parseServerTime, percent, semanticLabels } from '../labels';
 import { getSession } from '../auth';
+import { useAccountRisk } from '../composables/useAccountRisk';
+import { bucketByCalendar, unitLabel } from '../utils/calendar-buckets';
 
-const records = ref<DetectionRecordItem[]>([]);
-const total = ref(0);
+const records = shallowRef<OverviewRecord[] | null>(null);
+const recentRecords = shallowRef<DetectionRecordItem[]>([]);
 const loading = ref(true);
 const errorMessage = ref('');
 const health = ref<{ status: string; model?: string } | null>(null);
@@ -29,17 +33,17 @@ const modelState = computed(() => {
   return health.value.model === 'not_ready' || health.value.status !== 'ok' ? '未就绪' : '已加载';
 });
 
-const sampleSize = computed(() => records.value.length);
-const countBy = (predicate: (item: DetectionRecordItem) => boolean) => records.value.filter(predicate).length;
+const total = computed(() => records.value?.length ?? 0);
+const countBy = (predicate: (item: OverviewRecord) => boolean) => records.value?.filter(predicate).length ?? 0;
 const fakeCount = computed(() => countBy((item) => item.authenticity === 'fake'));
 const reviewCount = computed(() => countBy((item) => item.action === 'review'));
 const insufficientCount = computed(() => countBy((item) => item.behavior_type === 'insufficient_evidence'));
-const fakeRate = computed(() => sampleSize.value ? fakeCount.value / sampleSize.value : 0);
-const ratio = (count: number) => sampleSize.value ? count / sampleSize.value : 0;
+const ratio = (count: number) => total.value ? count / total.value : 0;
+const fakeRate = computed(() => ratio(fakeCount.value));
 
 const authenticityParts = computed(() => [
   { key: 'fake', label: authenticityLabels.fake, value: fakeCount.value, tone: 'fake' as const },
-  { key: 'real', label: authenticityLabels.real, value: sampleSize.value - fakeCount.value, tone: 'primary' as const },
+  { key: 'real', label: authenticityLabels.real, value: total.value - fakeCount.value, tone: 'primary' as const },
 ]);
 const actionItems = computed(() => ([
   { key: 'keep', label: '保留', tone: 'success' as const },
@@ -70,37 +74,56 @@ const trendDays = computed(() => {
     return { key: keyOf(date), label: `${pad(date.getMonth() + 1)}-${pad(date.getDate())}`, fake: 0, real: 0 };
   });
   const byKey = new Map(days.map((day) => [day.key, day]));
-  for (const item of records.value) {
+  for (const item of records.value ?? []) {
     const day = byKey.get(keyOf(parseServerTime(item.created_at)));
     if (day) day[item.authenticity] += 1;
   }
   return days;
 });
 const trendTotal = computed(() => trendDays.value.reduce((sum, day) => sum + day.fake + day.real, 0));
+
+const risk = useAccountRisk();
+const accountMode = computed(() => risk.state.value === 'account');
+const accountLoading = computed(() => risk.state.value === 'loading');
+const accountTrendRange = ['2016-01-01', '2025-12-31'] as const;
+const accountBuckets = computed(() => bucketByCalendar(risk.accounts.value.values(), accountTrendRange));
+const accountTrendDays = computed(() => accountBuckets.value.buckets.map((b) => ({ key: b.key, label: b.label, fake: b.flagged, real: b.below })));
+const accountTrendSubtitle = computed(() => {
+  const { unit, buckets } = accountBuckets.value;
+  const inRange = buckets.reduce((total, month) => total + month.flagged + month.below, 0);
+  const period = accountTrendRange.map((date) => date.slice(0, 7)).join(' ～ ');
+  return `${unitLabel(unit)}统计评论日期 · ${period} · 区间内 ${inRange} 个账号`;
+});
+const accountParts = computed(() => [
+  { key: 'flagged', label: '超过阈值', value: risk.flaggedCount.value, tone: 'warn' as const },
+  { key: 'below', label: '低于阈值', value: risk.belowCount.value, tone: 'primary' as const },
+]);
 const today = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' }).format(new Date());
 const greeting = (() => {
   const hour = new Date().getHours();
   return hour < 6 ? '夜深了' : hour < 12 ? '上午好' : hour < 14 ? '中午好' : hour < 18 ? '下午好' : '晚上好';
 })();
-const latestAt = computed(() => records.value[0]?.created_at ?? '');
+const latestAt = computed(() => recentRecords.value[0]?.created_at ?? '');
 
 async function loadOverview() {
   loading.value = true;
   errorMessage.value = '';
-  try {
-    const [healthResponse, response] = await Promise.all([
-      getServiceHealth(),
-      getDetectionRecords({ page: 1, page_size: 100 }),
-    ]);
-    health.value = healthResponse;
-    records.value = response.items;
-    total.value = response.total;
-  } catch (error) {
-    health.value = null;
-    errorMessage.value = error instanceof ApiError ? error.message : '概览数据加载失败，请稍后重试。';
-  } finally {
-    loading.value = false;
+  records.value = null;
+  recentRecords.value = [];
+  const allResults = getOverviewRecords();
+  const accountLoad = risk.load(allResults.then((result) => result.records));
+  const [healthResponse, results] = await Promise.allSettled([getServiceHealth(), allResults]);
+  health.value = healthResponse.status === 'fulfilled' ? healthResponse.value : null;
+  if (results.status === 'fulfilled') {
+    records.value = results.value.records;
+    recentRecords.value = results.value.recent;
   }
+  const failure = results.status === 'rejected' ? results : healthResponse;
+  if (failure.status === 'rejected') {
+    errorMessage.value = failure.reason instanceof ApiError ? failure.reason.message : '概览数据加载失败，请稍后重试。';
+  }
+  await accountLoad;
+  loading.value = false;
 }
 
 onMounted(loadOverview);
@@ -112,14 +135,14 @@ onMounted(loadOverview);
       <template #icon><span class="welcome-avatar">{{ (username || '审').slice(0, 1).toUpperCase() }}</span></template>
       <template #title-extra><span class="tag dot service-tag" :class="serviceState.tone">{{ serviceState.label }}</span></template>
       <template #desc>
-        今天是 {{ today }}<template v-if="!loading && sampleSize">，最近 {{ sampleSize }} 条检测中有 <RouterLink to="/review" class="desc-link num">{{ reviewCount }} 条</RouterLink>建议人工复核</template>。
+        今天是 {{ today }}<template v-if="total">，全部 {{ total }} 条检测中有 <RouterLink to="/review" class="desc-link num">{{ reviewCount }} 条</RouterLink>建议人工复核</template>。
       </template>
       <template #actions>
         <dl class="head-stats">
           <div><dt>检测模型</dt><dd class="text"><span class="status-dot" :class="modelState === '已加载' ? 'ok' : 'warn'"></span>{{ modelState }}</dd></div>
           <div>
-            <dt>统计范围<span class="tip" tabindex="0" aria-label="统计口径"><Info :size="13" /><span class="tip-body">统计口径：当前加载的最近 100 条记录。页面统计用于工作量观察，不代表模型效果评估；检测结果仅辅助审核，不替代人工认定。</span></span></dt>
-            <dd class="text num">最近 {{ sampleSize || 100 }} 条</dd>
+            <dt>统计范围<span class="tip" tabindex="0" aria-label="统计口径"><Info :size="13" /><span class="tip-body">检测记录指标按全部结果汇总。统计用于观察审核工作量，检测结果仅供人工审核参考。</span></span></dt>
+            <dd class="text num">{{ records ? `全部 ${total} 条` : '—' }}</dd>
           </div>
           <div><dt>最近检测</dt><dd class="text num">{{ latestAt ? formatDateTime(latestAt) : '—' }}</dd></div>
         </dl>
@@ -129,56 +152,75 @@ onMounted(loadOverview);
 
     <div v-if="errorMessage" class="alert-bar" role="alert">
       <AlertCircle :size="16" />{{ errorMessage }}
-      <button type="button" class="btn small retry" @click="loadOverview"><RefreshCw :size="14" />重新加载</button>
+      <button type="button" class="btn small retry" :disabled="loading" @click="loadOverview"><RefreshCw :size="14" />重新加载</button>
     </div>
 
     <div class="stats" :class="{ loading }">
       <article class="stat">
-        <div class="stat-head"><span class="stat-label">检测记录总数</span><strong class="num">{{ loading ? '—' : total }}</strong></div>
+        <div class="stat-head"><span class="stat-label">检测记录总数</span><strong class="num">{{ records ? total : '—' }}</strong></div>
         <span class="stat-icon blue"><Database :size="22" /></span>
         <small class="stat-foot">全部单条与批量检测结果</small>
       </article>
       <article class="stat">
-        <div class="stat-head"><span class="stat-label">疑似虚假样本</span><strong class="num">{{ loading ? '—' : fakeCount }}</strong></div>
+        <div class="stat-head"><span class="stat-label">疑似虚假样本</span><strong class="num">{{ records ? fakeCount : '—' }}</strong></div>
         <span class="stat-icon red"><ShieldAlert :size="22" /></span>
-        <small class="stat-foot num">最近 {{ sampleSize }} 条中占 <b class="fake-rate">{{ percent(fakeRate) }}</b></small>
+        <small class="stat-foot num">占全部检测结果 <b class="fake-rate">{{ records ? percent(fakeRate) : '—' }}</b></small>
       </article>
       <article class="stat">
-        <div class="stat-head"><span class="stat-label">待人工复核</span><strong class="num">{{ loading ? '—' : reviewCount }}</strong></div>
+        <div class="stat-head"><span class="stat-label">待人工复核</span><strong class="num">{{ records ? reviewCount : '—' }}</strong></div>
         <span class="stat-icon orange"><ClipboardCheck :size="22" /></span>
         <RouterLink to="/review" class="stat-foot link">进入待复核队列<ArrowRight :size="13" /></RouterLink>
       </article>
       <article class="stat">
-        <div class="stat-head"><span class="stat-label">行为证据不足</span><strong class="num">{{ loading ? '—' : insufficientCount }}</strong></div>
+        <div class="stat-head"><span class="stat-label">行为证据不足</span><strong class="num">{{ records ? insufficientCount : '—' }}</strong></div>
         <span class="stat-icon purple"><UserX :size="22" /></span>
-        <small class="stat-foot">缺少历史行为，不能视为行为正常</small>
+        <small class="stat-foot">结果标记为行为证据不足</small>
       </article>
     </div>
 
-    <div class="row-trend">
-      <AppCard title="检测趋势" :subtitle="`近 7 天共 ${trendTotal} 条（最近 ${sampleSize} 条记录内）`">
+    <AccountRiskOverview :risk="risk" @retry="loadOverview" />
+
+    <div v-if="risk.state.value !== 'error'" class="row-trend">
+      <AppCard v-if="accountLoading || accountMode" title="账号检测趋势" :subtitle="accountLoading ? '按评论日期统计' : accountTrendSubtitle">
+        <template v-if="accountMode" #extra>
+          <ul class="legend inline"><li><i class="below"></i>低于阈值</li><li><i class="flagged"></i>超过阈值</li></ul>
+        </template>
+        <div v-if="accountLoading" class="empty-hint"><span class="spinner dark"></span>正在统计账号级结果…</div>
+        <TrendChart v-else :days="accountTrendDays" :labels="{ real: '低于阈值', fake: '超过阈值', unit: '个账号' }" fake-tone="warn" />
+      </AppCard>
+      <AppCard v-else title="检测趋势" :subtitle="`近 7 天共 ${trendTotal} 条`">
         <template #extra>
           <ul class="legend inline"><li><i class="real"></i>真实</li><li><i class="fake"></i>疑似虚假</li></ul>
         </template>
         <TrendChart :days="trendDays" />
       </AppCard>
-      <AppCard title="真实性分布" :subtitle="`最近 ${sampleSize} 条检测结果`" class="donut-card">
+      <AppCard v-if="accountLoading || accountMode" title="账号风险分布" :subtitle="accountLoading ? '按复核阈值划分' : `按复核阈值划分 · ${risk.scoredCount.value} 个账号，低于阈值不等于账号正常`" class="donut-card">
+        <div v-if="accountLoading" class="empty-hint"><span class="spinner dark"></span>正在统计账号级结果…</div>
+        <template v-else>
+          <DonutChart :parts="accountParts" :center="percent(risk.flaggedShare.value)" caption="超过阈值占比" />
+          <ul class="legend">
+            <li><i class="flagged"></i>超过阈值<b class="num">{{ risk.flaggedCount.value }} 个账号</b></li>
+            <li><i class="below"></i>低于阈值<b class="num">{{ risk.belowCount.value }} 个账号</b></li>
+          </ul>
+        </template>
+      </AppCard>
+      <AppCard v-else title="真实性分布" :subtitle="`全部 ${total} 条检测结果`" class="donut-card">
         <DonutChart :parts="authenticityParts" :center="percent(fakeRate)" caption="疑似虚假占比" />
         <ul class="legend">
           <li><i class="fake"></i>疑似虚假<b class="num">{{ fakeCount }} 条</b></li>
-          <li><i class="real"></i>真实<b class="num">{{ sampleSize - fakeCount }} 条</b></li>
+          <li><i class="real"></i>真实<b class="num">{{ total - fakeCount }} 条</b></li>
         </ul>
       </AppCard>
     </div>
 
-    <div class="grid-3 row-dist">
-      <AppCard title="处置建议分布" subtitle="融合判定给出的审核建议">
+    <div v-if="records" class="grid-3 row-dist">
+      <AppCard title="处置建议分布" subtitle="按结果中的审核建议统计">
         <ScoreBars :items="actionItems" />
       </AppCard>
-      <AppCard title="语义类型分布" subtitle="ALBERT 语义匹配度最高的类型">
+      <AppCard title="语义类型分布" subtitle="按结果中已有的四类语义标签统计">
         <ScoreBars :items="semanticItems" />
       </AppCard>
-      <AppCard title="行为证据分布" subtitle="GRU 行为流给出的类型，证据不足不等于行为正常">
+      <AppCard title="行为证据分布" subtitle="按结果中的行为类型和证据状态统计">
         <ScoreBars :items="behaviorItems" />
       </AppCard>
     </div>
@@ -186,10 +228,10 @@ onMounted(loadOverview);
     <div class="row-bottom">
       <AppCard title="最近检测">
         <template #extra><RouterLink to="/results" class="btn text small">查看全部<ArrowRight :size="14" /></RouterLink></template>
-        <div v-if="loading" class="empty-hint"><span class="spinner dark"></span>正在加载记录…</div>
-        <div v-else-if="!records.length" class="empty-hint">暂无检测记录</div>
+        <div v-if="!records" class="empty-hint"><span v-if="loading" class="spinner dark"></span>{{ loading ? '正在加载记录…' : '检测记录加载失败' }}</div>
+        <div v-else-if="!recentRecords.length" class="empty-hint">暂无检测记录</div>
         <div v-else class="recent">
-          <RouterLink v-for="item in records.slice(0, 5)" :key="item.result_id" :to="`/results/${item.result_id}`" class="recent-row">
+          <RouterLink v-for="item in recentRecords" :key="item.result_id" :to="`/results/${item.result_id}`" class="recent-row">
             <span class="prob num" :class="item.authenticity">{{ percent(fakeProbabilityOf(item), 0) }}</span>
             <div class="recent-text"><p>{{ item.text_excerpt }}</p><small class="num">{{ item.review_id || `结果 #${item.result_id}` }} · {{ formatDateTime(item.created_at) }}</small></div>
             <span class="tag fixed" :class="item.authenticity === 'fake' ? 'fake' : 'ok'">{{ authenticityLabels[item.authenticity] }}</span>
@@ -237,7 +279,8 @@ onMounted(loadOverview);
 .legend li { display: flex; align-items: center; gap: 6px; }
 .legend i { width: 8px; height: 8px; border-radius: 2px; }
 .legend i.fake { background: var(--color-fake); }
-.legend i.real { background: var(--color-primary); }
+.legend i.real, .legend i.below { background: var(--color-primary); }
+.legend i.flagged { background: var(--color-warn); }
 .legend b { color: var(--color-text); font-weight: 600; }
 
 .row-dist { margin-bottom: 16px; }
